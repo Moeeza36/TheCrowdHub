@@ -1,0 +1,21 @@
+digraph CrowdHub {
+    graph [rankdir=TB, fontname="Helvetica", fontsize=22, labelloc=t, nodesep=0.6, ranksep=0.7, pad=0.4,
+           label=<<b>The Crowd Hub - System Architecture</b>>];
+    node  [fontname="Helvetica", fontsize=13, shape=box, style="rounded,filled", penwidth=1.5];
+    edge  [fontname="Helvetica", fontsize=11, penwidth=1.4];
+
+    client [fillcolor="#eef2f7", color="#5a6b80", label=<<b>Client</b><br/><font point-size="11">Browser / Swagger UI (/docs)</font>>];
+
+    api [fillcolor="#e8f0fb", color="#2b6cb0", label=<<b>Application / API</b><br/><font point-size="11">Python + FastAPI</font><br/><br/><font point-size="11" face="Courier">GET /events/{id}<br/>GET /trending<br/>POST /purchase</font>>];
+
+    mysql [fillcolor="#fdf1e6", color="#d9822b", label=<<b>MySQL 8.4</b><br/><font point-size="11"><i>System of record: transactions</i></font><br/><br/><font point-size="11">users, venues, events,<br/>ticket_types, orders,<br/>order_items, payments<br/><br/>purchase_tickets procedure<br/>(transaction + row lock)</font>>];
+
+    mongo [fillcolor="#eaf6ec", color="#3a8a4a", label=<<b>MongoDB 8.0</b><br/><font point-size="11"><i>Flexible event content</i></font><br/><br/><font point-size="11">collection: event_content<br/><br/>descriptions, tags, reviews,<br/>performers / speakers /<br/>schedule / vendors<br/>(different per event type)</font>>];
+
+    redis [fillcolor="#fbeaea", color="#c0392b", label=<<b>Redis 7.4</b><br/><font point-size="11"><i>In-memory speed</i></font><br/><br/><font point-size="11" face="Courier">event:{id}:cache</font><br/><font point-size="11">String (JSON), TTL 60 s</font><br/><br/><font point-size="11" face="Courier">events:trending</font><br/><font point-size="11">Sorted Set (views)</font>>];
+
+    client -> api [label="  HTTP / JSON  ", dir=both];
+
+    api -> redis [label=<  1. Check cache<br/>  4. Store combined event<br/>  5. Increment trending score<br/>  Purchase: delete cache key  >, color="#c0392b", fontcolor="#c0392b"];api -> mysql [label=<  2. On miss: event, venue,<br/>  tickets and prices<br/>  Purchase: transaction  >, color="#d9822b", fontcolor="#b5651d"];api -> mongo [label=<  3. On miss: event<br/>  content and reviews  >, color="#3a8a4a", fontcolor="#2e6e3b"];{rank=same; mysql; mongo; redis;}note [shape=note, fillcolor="#fffbe6", color="#b8a64a", fontsize=11, label=<<b>GET /events/{id} (uses all three databases)</b><br align="left"/>1. Check Redis. On a hit, return the cached event.<br align="left"/>2-3. On a miss, query MySQL, then MongoDB.<br align="left"/>4. Combine the results and store them in Redis (TTL 60 s).<br align="left"/>5. Increment the event's score in events:trending, then return.<br align="left"/>>];
+    mongo -> note [style=invis];
+}

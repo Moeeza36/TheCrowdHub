@@ -26,12 +26,12 @@ Stores flexible event content, including descriptions, performers, genres, tags,
 
 ### Redis
 
-Provides event caching, trending event rankings, cache expiration, and cache invalidation following successful ticket purchases.
+Provides event caching, trending event rankings, cache expiration, and cache invalidation following successful ticket purchases. Cached events use a 60-second TTL.
 
 ## Project Structure
 
 - `app/` — FastAPI application, routes, and services
-- `diagrams/` — Database architecture and ER diagram
+- `diagrams/` — System architecture diagram and ER diagram (PNG images and their Graphviz `.dot` sources)
 - `experiments/` — Performance and concurrency experiments
 - `mongodb/` — MongoDB sample data and queries
 - `mysql/` — Relational schema, sample data, queries, and transactions
@@ -91,29 +91,36 @@ http://127.0.0.1:8000/docs
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | /events/{event_id} | Retrieve event details |
-| GET | /trending | Retrieve trending events |
+| GET | /trending | Retrieve the top 10 trending events |
 | POST | /purchase | Purchase event tickets |
 
 ## Experimental Results
 
 ### Redis Cache Performance
 
-The cache performance experiment was conducted using event ID 101 over 30 iterations.
+The cache performance experiment retrieved event 101 30 times in each mode, after 3 uncounted warm-up runs:
 
-| Metric | Result |
-|---|---:|
-| Average uncached response time | 115.2167 ms |
-| Average cached response time | 15.9589 ms |
-| Performance speedup | 7.22x |
-| Latency reduction | 86.15% |
+- **Database:** two MySQL queries and one MongoDB query, combined in Python, with no Redis involved.
+- **Redis:** a single cache hit on `event:101:cache`.
 
-The results demonstrate that Redis caching reduced event retrieval latency in the local testing environment.
+The experiment does not change trending scores.
+
+| Metric | Database (MySQL + MongoDB) | Redis |
+|---|---:|---:|
+| Minimum | 25.44 ms | 0.66 ms |
+| Maximum | 31.40 ms | 1.52 ms |
+| Average | 27.85 ms | 0.90 ms |
+| Median | 27.81 ms | 0.86 ms |
+
+Redis returned the event about 31 times faster on average. The tests ran on a Linux machine, with all three databases in Docker.
 
 Run the experiment:
 
 ```bash
 python -m experiments.cache_performance
 ```
+
+The script prints the table above and saves a chart (`cache_performance_chart.png`) and the raw times for every run (`cache_performance_runs.csv`) to `experiments/results/`.
 
 ### Concurrent Ticket Purchases
 

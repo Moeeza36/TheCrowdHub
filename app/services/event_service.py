@@ -3,13 +3,7 @@ from redis_store.event_cache import get_cached_event, cache_event
 from redis_store.trending import record_event_view
 
 
-def get_event(event_id):
-    cached_event = get_cached_event(event_id)
-
-    if cached_event is not None:
-        record_event_view(event_id)
-        return cached_event
-
+def load_event_from_databases(event_id):
     connection = connect_mysql()
     cursor = connection.cursor(dictionary=True)
 
@@ -52,6 +46,21 @@ def get_event(event_id):
 
     finally:
         mongo_client.close()
+
+    return event
+
+
+def get_event(event_id):
+    cached_event = get_cached_event(event_id)
+
+    if cached_event is not None:
+        record_event_view(event_id)
+        return cached_event
+
+    event = load_event_from_databases(event_id)
+
+    if event is None:
+        return None
 
     cache_event(event_id, event)
     record_event_view(event_id)

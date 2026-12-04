@@ -13,7 +13,7 @@ def record_event_view(event_id):
     )
 
 
-def get_trending_events(limit=5):
+def get_trending_events(limit=10):
     redis_client = connect_redis()
 
     events = redis_client.zrevrange(
