@@ -82,7 +82,13 @@ Start the FastAPI application:
 python -m uvicorn app.main:app --reload
 ```
 
-Access the interactive API documentation at:
+Open the web interface at:
+
+http://127.0.0.1:8000/
+
+The **Events** tab lists the events, shows whether each event page came from the Redis cache or from MySQL and MongoDB (with the load time), and lets you buy tickets. The **Queries** tab runs every query in `mysql/queries.sql` and `mongodb/queries.js`, plus the Redis trending and cache lookups, and shows the code next to its results.
+
+The interactive API documentation is at:
 
 http://127.0.0.1:8000/docs
 
@@ -90,9 +96,14 @@ http://127.0.0.1:8000/docs
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | /events/{event_id} | Retrieve event details |
+| GET | / | Web interface |
+| GET | /events | List all events |
+| GET | /events/{event_id} | Retrieve event details, with cache source and load time |
 | GET | /trending | Retrieve the top 10 trending events |
 | POST | /purchase | Purchase event tickets |
+| GET | /customers | List customers |
+| GET | /queries | List the project's SQL, MongoDB and Redis queries |
+| GET | /queries/{query_id} | Run one query (for example `sql-3` or `mongo-4`) |
 
 ## Experimental Results
 

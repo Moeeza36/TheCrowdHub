@@ -32,3 +32,8 @@ def invalidate_event_cache(event_id):
     key = f"event:{event_id}:cache"
 
     redis_client.delete(key)
+
+
+def get_cache_ttl(event_id):
+    redis_client = connect_redis()
+    return redis_client.ttl(f"event:{event_id}:cache")

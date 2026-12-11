@@ -1,3 +1,5 @@
+import time
+
 from app.database import connect_mysql, connect_mongodb
 from redis_store.event_cache import get_cached_event, cache_event
 from redis_store.trending import record_event_view
@@ -66,3 +68,26 @@ def get_event(event_id):
     record_event_view(event_id)
 
     return get_cached_event(event_id) or event
+
+
+def get_event_with_source(event_id):
+    """Same as get_event, but also reports where the event came from
+    ("cache" or "database") and how long the lookup took in milliseconds."""
+    start = time.perf_counter()
+    cached_event = get_cached_event(event_id)
+
+    if cached_event is not None:
+        load_ms = (time.perf_counter() - start) * 1000
+        record_event_view(event_id)
+        return cached_event, "cache", load_ms
+
+    event = load_event_from_databases(event_id)
+    load_ms = (time.perf_counter() - start) * 1000
+
+    if event is None:
+        return None, None, load_ms
+
+    cache_event(event_id, event)
+    record_event_view(event_id)
+
+    return get_cached_event(event_id) or event, "database", load_ms

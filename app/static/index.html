@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Crowd Hub</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 15px; margin: 0; background: #f5f6f8; color: #222; }
+  .top { background: #fff; color: #222; border-bottom: 1px solid #d0d4da; padding: 12px 24px; display: flex; align-items: center; gap: 20px; }
+  .top b { font-size: 20px; margin-right: 12px; }
+  .top a { color: #333; text-decoration: none; cursor: pointer; }
+  .top a:hover { color: #000; text-decoration: underline; }
+  .top .right { margin-left: auto; }
+  .container { max-width: 1100px; margin: 20px auto; background: #fff; border: 1px solid #ddd; padding: 16px 24px 24px; }
+  h2 { font-size: 20px; border-bottom: 2px solid #1D3557; padding-bottom: 4px; margin: 12px 0 10px; }
+  h3 { font-size: 16px; margin: 18px 0 6px; color: #1D3557; }
+  table { border-collapse: collapse; margin: 6px 0; width: 100%; }
+  th, td { border: 1px solid #d0d4da; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #e9edf2; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  table.narrow { width: auto; }
+  button { background: #1D3557; color: #fff; border: 0; border-radius: 3px; padding: 5px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #2b4a75; }
+  button.secondary { background: #e0e4ea; color: #222; }
+  select, input { font: inherit; padding: 3px 4px; }
+  pre { background: #f4f5f7; border: 1px solid #d0d4da; padding: 10px; font-size: 14px; }
+  .status { padding: 8px 12px; border: 1px solid; border-radius: 3px; margin: 8px 0; }
+  .status.hit { background: #e6f4ea; border-color: #9bcba7; color: #1b5e20; }
+  .status.miss { background: #fff3e0; border-color: #f0c27a; color: #7a4a00; }
+  .ok { color: #1b7a2e; font-weight: bold; }
+  .err { color: #c0392b; font-weight: bold; }
+  .note { color: #555; }
+</style>
+</head>
+<body>
+<div class="top">
+  <b>The Crowd Hub</b>
+  <a onclick="showEvents()">Events</a>
+  <a onclick="showQueries()">Queries</a>
+  <a class="right" href="/docs" target="_blank">API docs</a>
+</div>
+<div class="container" id="view"></div>
+
+<script>
+const view = document.getElementById('view');
+let customers = [];
+let queryCatalog = [];
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => '$' + Number(v).toFixed(2);
+
+async function api(path, options) {
+  const r = await fetch(path, options);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request failed (' + r.status + ')');
+  return body;
+}
+
+// ---------- events ----------
+async function showEvents() {
+  const [events, trending] = await Promise.all([api('/events'), api('/trending')]);
+  const names = Object.fromEntries(events.map(e => [e.event_id, e.event_name]));
+  view.innerHTML = `
+    <h2>Events (MySQL)</h2>
+    <table>
+      <tr><th>Event</th><th>Category</th><th>Date</th><th>Venue</th><th>From</th><th>Tickets left</th><th></th></tr>
+      ${events.map(e => `<tr>
+        <td>${esc(e.event_name)}</td><td>${esc(e.category)}</td><td>${esc(String(e.event_date).replace('T', ' ').slice(0, 16))}</td>
+        <td>${esc(e.venue_name)}</td><td>${Number(e.from_price) === 0 ? 'Free' : money(e.from_price)}</td><td>${e.tickets_left}</td>
+        <td><button onclick="openEvent(${e.event_id})">View</button></td></tr>`).join('')}
+    </table>
+    <h2>Trending (Redis)</h2>
+    ${trending.length ? `<ol>${trending.map(t => `<li>${esc(names[t.event_id] || 'Event ' + t.event_id)} - ${t.views} view${t.views === 1 ? '' : 's'}</li>`).join('')}</ol>`
+                      : '<p class="note">No views yet.</p>'}`;
+}
+
+async function openEvent(id) {
+  if (!customers.length) customers = await api('/customers');
+  const e = await api('/events/' + id);
+  const c = e.content || {};
+  view.innerHTML = `
+    <p><button class="secondary" onclick="showEvents()">Back to events</button> <button onclick="openEvent(${id})">Load again</button></p>
+    <h2>${esc(e.event_name)}</h2>
+    <p class="status ${e.source === 'cache' ? 'hit' : 'miss'}">${e.source === 'cache'
+        ? `<b>Cache hit:</b> loaded from Redis in ${Number(e.load_ms).toFixed(2)} ms (expires in ${e.cache_expires_in} s)`
+        : `<b>Cache miss:</b> loaded from MySQL + MongoDB in ${Number(e.load_ms).toFixed(2)} ms (saved to Redis for ${e.cache_expires_in} s)`}</p>
+
+    <h3>Venue and tickets (MySQL)</h3>
+    <p>${esc(e.category)} at ${esc(e.venue_name)}, ${esc(e.location)}<br>${esc(e.event_date)}</p>
+    <table class="narrow">
+      <tr><th>Ticket type</th><th>Price</th><th>Available</th></tr>
+      ${e.tickets.map(t => `<tr><td>${esc(t.ticket_name)}</td><td>${money(t.price)}</td><td>${t.available_quantity}</td></tr>`).join('')}
+    </table>
+
+    <h3>Buy tickets</h3>
+    <p>
+      Ticket: <select id="tt">${e.tickets.map(t => `<option value="${t.ticket_type_id}">${esc(t.ticket_name)}</option>`).join('')}</select>
+      Quantity: <input id="qty" type="number" min="1" value="2" style="width:60px">
+      Customer: <select id="cust">${customers.map(u => `<option value="${u.user_id}">${esc(u.first_name)} ${esc(u.last_name)}</option>`).join('')}</select>
+      Payment: <select id="pay"><option>Credit Card</option><option>Debit Card</option><option>PayPal</option></select>
+      <button onclick="buy()">Buy</button>
+    </p>
+    <p id="msg"></p>
+
+    <h3>Event content (MongoDB)</h3>
+    ${renderContent(c)}`;
+}
+
+function renderContent(c) {
+  const rows = [];
+  for (const [k, v] of Object.entries(c)) {
+    if (k === 'eventId' || k === 'title') continue;
+    rows.push(`<tr><th>${esc(k)}</th><td>${fmt(v)}</td></tr>`);
+  }
+  return rows.length ? `<table>${rows.join('')}</table>` : '<p class="note">No content document.</p>';
+}
+
+function fmt(v) {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) {
+    if (v.every(x => typeof x !== 'object')) return esc(v.join(', '));
+    return v.map(fmt).join('<br>');
+  }
+  if (typeof v === 'object') {
+    return Object.entries(v).map(([k, x]) => `${esc(k)}: ${Array.isArray(x) ? esc(x.join(', ')) : esc(x)}`).join('; ');
+  }
+  return esc(v);
+}
+
+async function buy() {
+  const msg = document.getElementById('msg');
+  const body = { user_id: +document.getElementById('cust').value, ticket_type_id: +document.getElementById('tt').value,
+                 quantity: +document.getElementById('qty').value, payment_method: document.getElementById('pay').value };
+  try {
+    const r = await api('/purchase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const p = r.purchase || {};
+    msg.className = 'ok';
+    msg.textContent = `Purchase successful: order #${p.order_id}, ${p.tickets_purchased} tickets, ${money(p.total_payment)}. The cache for this event was cleared.`;
+  } catch (err) {
+    msg.className = 'err';
+    msg.textContent = 'Purchase failed: ' + err.message.replace(/^\d+ \(\w+\):\s*/, '');
+  }
+}
+
+// ---------- queries ----------
+async function showQueries() {
+  if (!queryCatalog.length) queryCatalog = await api('/queries');
+  view.innerHTML = `
+    <h2>Queries</h2>
+    <p>
+      <select id="qsel">${queryCatalog.map(q => `<option value="${q.id}">${q.database} ${q.number}: ${esc(q.title)}</option>`).join('')}</select>
+      <button onclick="runQuery()">Run</button>
+    </p>
+    <div id="qout"></div>`;
+  runQuery();
+}
+
+async function runQuery() {
+  const id = document.getElementById('qsel').value;
+  const q = queryCatalog.find(x => x.id === id);
+  const out = document.getElementById('qout');
+  out.innerHTML = `<p class="note">${esc(q.about)}</p><pre>${esc(q.code)}</pre><p>Running...</p>`;
+  try {
+    const r = await api('/queries/' + id);
+    out.innerHTML = `<p class="note">${esc(q.about)}</p><pre>${esc(q.code)}</pre>
+      <p>${r.row_count} result${r.row_count === 1 ? '' : 's'} (${r.run_ms} ms)</p>
+      ${r.rows.length ? `<table><tr>${r.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr>
+        ${r.rows.map(row => `<tr>${row.map((v, i) => `<td>${cell(v, r.columns[i])}</td>`).join('')}</tr>`).join('')}</table>` : ''}`;
+  } catch (err) {
+    out.innerHTML += `<p class="err">${esc(err.message)}</p>`;
+  }
+}
+
+function cell(v, col) {
+  if (typeof v === 'number' && /price|revenue|sales|amount|payment/i.test(col)) return money(v);
+  return fmt(v);
+}
+
+showEvents();
+</script>
+</body>
+</html>
